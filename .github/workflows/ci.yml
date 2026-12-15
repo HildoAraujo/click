@@ -1,0 +1,74 @@
+# Runs Ruff, pytest and Semgrep on every pull request. Each job writes its
+# results as SARIF or JUnit XML and uploads them, even when the check fails.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ruff:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Run Ruff
+        run: uvx ruff check . --output-format sarif --output-file ruff.sarif
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ruff-sarif
+          path: ruff.sarif
+          if-no-files-found: error
+
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: uv venv && uv pip install -e . pytest
+      - name: Run pytest
+        run: uv run --no-sync pytest --junitxml=pytest.xml
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pytest-junit
+          path: pytest.xml
+          if-no-files-found: error
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    # Pinned so a new Semgrep release doesn't shift the pass/fail baseline.
+    container:
+      image: semgrep/semgrep:1.188.0
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run Semgrep
+        run: >-
+          semgrep scan
+          --config p/python
+          --config p/secrets
+          --metrics off
+          --error
+          --sarif --output semgrep.sarif
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: error
